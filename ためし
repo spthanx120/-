@@ -1,0 +1,644 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Sparkles, Trophy, BookOpen, User, Users, Feather, Sword, Compass, HandHeart, Dices, CalendarDays, ScrollText, CheckCircle } from 'lucide-react';
+
+// Tone.js を外部スクリプトとしてロード
+// Reactのコンポーネント内で直接DOMに挿入し、ロード完了を待機します。
+const loadToneJs = () => {
+  return new Promise((resolve) => {
+    if (window.Tone) {
+      resolve();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = "https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js";
+    script.async = true; // 非同期ロード
+    script.crossOrigin = "anonymous"; // クロスオリジンエラー対策
+    script.onload = () => resolve();
+    script.onerror = () => {
+      console.error("Failed to load Tone.js");
+      resolve(); // エラーでも解決して、アプリがブロックされないようにする
+    };
+    document.head.appendChild(script);
+  });
+};
+
+// サウンドエフェクトを管理するカスタムフック
+const useSoundEffect = () => {
+  const synth = useRef(null);
+  const kick = useRef(null);
+  const snare = useRef(null);
+  const hihat = useRef(null);
+  const initialized = useRef(false);
+
+  // 各サウンドの最後に再生された時刻を記録するためのRef
+  const lastClickTime = useRef(0);
+  const lastIncorrectTime = useRef(0);
+
+  // Tone.jsのオーディオコンテキストを初期化/再開する関数
+  const initializeAudio = useCallback(async () => {
+    await loadToneJs(); // Tone.jsがロードされていることを確認
+    if (window.Tone && !initialized.current) {
+      // オーディオコンテキストをスタート
+      if (Tone.context.state !== 'running') {
+        await Tone.start();
+        console.log("Tone.js audio context started.");
+      }
+
+      // トーンシンセサイザーの初期化
+      synth.current = new Tone.Synth().toDestination();
+      // ドラムサウンドの初期化
+      kick.current = new Tone.MembraneSynth().toDestination();
+      snare.current = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.005, decay: 0.1, sustain: 0.0 }
+      }).toDestination();
+      hihat.current = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.001, decay: 0.05, sustain: 0.0 }
+      }).toDestination();
+      initialized.current = true;
+    } else if (window.Tone && Tone.context.state !== 'running') {
+      // 既に初期化されているがコンテキストが停止している場合、再開を試みる
+      await Tone.start();
+      console.log("Tone.js audio context resumed.");
+    }
+  }, []);
+
+  useEffect(() => {
+    // コンポーネントがアンマウントされたときにリソースを解放
+    return () => {
+      if (synth.current) synth.current.dispose();
+      if (kick.current) kick.current.dispose();
+      if (snare.current) snare.current.dispose();
+      if (hihat.current) hihat.current.dispose();
+    };
+  }, []);
+
+  const playClick = useCallback(() => {
+    if (synth.current && initialized.current && window.Tone) {
+      const now = Tone.now();
+      // 厳密に増加する開始時刻を保証するために、前のクリック時刻と比較
+      const startTime = Math.max(now, lastClickTime.current + 0.01); // 0.01秒のバッファ
+      synth.current.triggerAttackRelease("C4", "8n", startTime);
+      lastClickTime.current = startTime;
+    }
+  }, []);
+
+  const playCorrect = useCallback(() => {
+    if (synth.current && initialized.current && window.Tone) {
+      const now = Tone.now();
+      // "E5"と"G5"を個別にトリガーして、配列渡しでの潜在的な問題を回避
+      synth.current.triggerAttackRelease("E5", "16n", now);
+      synth.current.triggerAttackRelease("G5", "16n", now + 0.05); // わずかなオフセットで同時に聞こえるように
+    }
+  }, []);
+
+  const playIncorrect = useCallback(() => {
+    if (synth.current && initialized.current && window.Tone) {
+      const now = Tone.now();
+      // 厳密に増加する開始時刻を保証するために、前の不正解時刻と比較
+      const startTime = Math.max(now, lastIncorrectTime.current + 0.01); // 0.01秒のバッファ
+      synth.current.triggerAttackRelease("C3", "8n", startTime);
+      lastIncorrectTime.current = startTime;
+    }
+  }, []);
+
+  const playBossDamage = useCallback(() => {
+    if (kick.current && snare.current && initialized.current && window.Tone) {
+      kick.current.triggerAttackRelease("C2", "8n");
+      snare.current.triggerAttackRelease("16n", Tone.now() + 0.05); // Tone.now() は Tone.js ロード後に利用可能
+    }
+  }, []);
+
+  const playBossDefeated = useCallback(() => {
+    if (synth.current && initialized.current && window.Tone) {
+      // "C4", "E4", "G4", "C5"を個別にトリガーして、配列渡しでの潜在的な問題を回避
+      const now = Tone.now();
+      synth.current.triggerAttackRelease("C4", "8n", now);
+      synth.current.triggerAttackRelease("E4", "8n", now + 0.05);
+      synth.current.triggerAttackRelease("G4", "8n", now + 0.1);
+      synth.current.triggerAttackRelease("C5", "8n", now + 0.15);
+    }
+  }, []);
+
+  const playVictory = useCallback(() => {
+    if (synth.current && initialized.current && window.Tone) {
+      // "C5", "E5", "G5", "C6"を個別にトリガーして、配列渡しでの潜在的な問題を回避
+      const now = Tone.now();
+      synth.current.triggerAttackRelease("C5", "4n", now);
+      synth.current.triggerAttackRelease("E5", "4n", now + 0.1);
+      synth.current.triggerAttackRelease("G5", "4n", now + 0.2);
+      synth.current.triggerAttackRelease("C6", "2n", now + 0.3);
+    }
+  }, []);
+
+
+  return { playClick, playCorrect, playIncorrect, playBossDamage, playBossDefeated, playVictory, initializeAudio };
+};
+
+
+// メインアプリケーションコンポーネント
+const App = () => {
+  const [stage, setStage] = useState(0); // ゲームの現在のステージ (0:開始, 1:フィールド1, 2:フィールド2, 3:ボス戦, 4:エンディング)
+  const [playerName, setPlayerName] = useState(''); // プレイヤー名
+  const [couragePoints, setCouragePoints] = useState(0); // 勇気のポイント
+  const [kindnessPoints, setKindnessPoints] = useState(0); // 優しさのポイント
+  const [friendshipPoints, setFriendshipPoints] = useState(0); // 友情のポイント
+  const [memoryFragments, setMemoryFragments] = useState(0); // 思い出のカケラ
+  const [expectationFragments, setExpectationFragments] = useState(0); // 期待のカケラ
+  const [goals, setGoals] = useState(['', '']); // 2学期の目標
+  const [selectedEvent, setSelectedEvent] = useState(null); // 選択された2学期の行事
+  const { playClick, playCorrect, playIncorrect, playBossDamage, playBossDefeated, playVictory, initializeAudio } = useSoundEffect();
+
+  // ステージごとのコンポーネントをレンダリング
+  const renderStage = () => {
+    switch (stage) {
+      case 0:
+        return <WelcomeScreen onStart={handleStartGame} playerName={playerName} setPlayerName={setPlayerName} playClick={playClick} initializeAudio={initializeAudio} />;
+      case 1:
+        return <Field1Quiz onComplete={handleField1Complete} addPoints={addPoints} memoryFragments={memoryFragments} playCorrect={playCorrect} playIncorrect={playIncorrect} />;
+      case 2:
+        return <Field2Events onSelectEvent={handleSelectEvent} selectedEvent={selectedEvent} onComplete={() => setStage(3)} playClick={playClick} />;
+      case 3:
+        return <BossBattleGoals onComplete={handleBossBattleComplete} goals={goals} setGoals={setGoals} playBossDamage={playBossDamage} playBossDefeated={playBossDefeated} />;
+      case 4:
+        return <EndingScreen playerName={playerName} couragePoints={couragePoints} kindnessPoints={kindnessPoints} friendshipPoints={friendshipPoints} goals={goals} playVictory={playVictory} />;
+      default:
+        return <WelcomeScreen onStart={handleStartGame} playerName={playerName} setPlayerName={setPlayerName} playClick={playClick} initializeAudio={initializeAudio} />;
+    }
+  };
+
+  // ゲーム開始ハンドラー
+  const handleStartGame = (name) => {
+    if (name.trim()) {
+      playClick();
+      setPlayerName(name);
+      setStage(1); // フィールド1へ移動
+    } else {
+      console.error('プレイヤー名を入力してください！');
+      // カスタムメッセージボックスなどを表示するロジックをここに追加
+    }
+  };
+
+  // フィールド1完了ハンドラー
+  const handleField1Complete = () => {
+    playClick();
+    setStage(2); // フィールド2へ移動
+  };
+
+  // 勇・優・友のポイントと記憶のカケラを追加する関数
+  const addPoints = (type, value = 1) => {
+    setMemoryFragments(prev => prev + 1); // クイズに答えるたびにカケラ追加
+    if (type === 'courage') {
+      setCouragePoints(prev => prev + value);
+    } else if (type === 'kindness') {
+      setKindnessPoints(prev => prev + value);
+    } else if (type === 'friendship') {
+      setFriendshipPoints(prev => prev + value);
+    }
+  };
+
+  // フィールド2でイベントを選択したときのハンドラー
+  const handleSelectEvent = (event) => {
+    playClick();
+    setSelectedEvent(event);
+    setExpectationFragments(prev => prev + 1); // イベント選択で期待のカケラ追加
+  };
+
+  // ボス戦完了ハンドラー
+  const handleBossBattleComplete = () => {
+    playClick();
+    setStage(4); // エンディングへ移動
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-indigo-200 via-purple-200 to-pink-200 flex items-center justify-center p-4 font-inter">
+      <div className="bg-white rounded-3xl shadow-2xl p-6 md:p-10 w-full max-w-4xl border-4 border-purple-400">
+        {renderStage()}
+      </div>
+    </div>
+  );
+};
+
+// --- 各ステージコンポーネント ---
+
+// 0. ウェルカムスクリーン
+const WelcomeScreen = ({ onStart, playerName, setPlayerName, playClick, initializeAudio }) => {
+  const handleStartButtonClick = async () => {
+    await initializeAudio(); // オーディオコンテキストを初期化/再開
+    onStart(playerName);
+  };
+
+  return (
+    <div className="text-center animate-fadeIn">
+      <h1 className="text-5xl font-extrabold text-purple-700 mb-6 drop-shadow-lg">
+        夏休み冒険記<span className="text-pink-500">〜</span>カルテットを探せ！<span className="text-pink-500">〜</span> {/* タイトル変更 */}
+      </h1>
+      <p className="text-gray-700 text-lg mb-8 leading-relaxed">
+        長い夏休みの間に、みんなは「ふだんできないこと」という、きらきらと光る宝物を手に入れました。<br />
+        さあ、冒険に出発して、バラバラになった宝物のカケラを集め、２学期を最高のものにする「伝説の宝」を完成させよう！<br />
+        <span className="font-bold text-indigo-600">伝説の宝を完成させるには、「勇」「優」「友」「結」という4つの秘めたる力が必要だ！</span>
+      </p>
+      <div className="mb-8">
+        <input
+          type="text"
+          placeholder="きみの冒険者名を入力してね！"
+          className="p-3 text-lg border-2 border-purple-300 rounded-lg w-full max-w-sm focus:outline-none focus:ring-2 focus:ring-purple-500 transition-all duration-300 shadow-md"
+          value={playerName}
+          onChange={(e) => setPlayerName(e.target.value)}
+        />
+      </div>
+      <button
+        onClick={handleStartButtonClick} // ここでオーディオ初期化をトリガー
+        className="bg-purple-600 hover:bg-purple-700 text-white font-bold py-4 px-8 rounded-full text-xl shadow-lg transform hover:scale-105 transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-purple-300"
+      >
+        <Sparkles className="inline-block mr-2" size={24} />冒険に出発！
+      </button>
+    </div>
+  );
+};
+
+// 1. フィールド1 - 夏休みの思い出を集めよう！
+const Field1Quiz = ({ onComplete, addPoints, memoryFragments, playCorrect, playIncorrect }) => {
+  const [currentQuiz, setCurrentQuiz] = useState(0);
+  const [quizAnswered, setQuizAnswered] = useState(false);
+  const [showFragmentCollect, setShowFragmentCollect] = useState(false);
+
+  const quizzes = [
+    {
+      question: '夏休み、初めてのことに勇気を出して挑戦しましたか？',
+      category: '勇',
+      icon: <Sword className="inline-block mr-2 text-yellow-500" size={24} />,
+      pointsType: 'courage',
+      examples: '（例：初めて料理のお手伝いをした、いつもより難しい本を読んだ）'
+    },
+    {
+      question: '家族や友達に優しさを届けましたか？',
+      category: '優',
+      icon: <HandHeart className="inline-block mr-2 text-pink-500" size={24} />,
+      pointsType: 'kindness',
+      examples: '（例：おじいちゃん・おばあちゃんの肩もみをした、弟や妹のお世話をした）'
+    },
+    {
+      question: '友達と友情を深める楽しい思い出ができましたか？',
+      category: '友',
+      icon: <Users className="inline-block mr-2 text-blue-500" size={24} />,
+      pointsType: 'friendship',
+      examples: '（例：友達と秘密基地を作った、友達と遊びの約束をした）'
+    },
+    {
+      question: '夏休みに、普段できないような特別な体験をしましたか？',
+      category: '？',
+      icon: <Dices className="inline-block mr-2 text-green-500" size={24} />,
+      pointsType: null, // 特別な体験は特定のカルテットに結びつけない
+      examples: '（例：遠くの場所へ旅行に行った、キャンプで星を見た）'
+    },
+    {
+      question: '夏休みの間に、新しい発見や学びがありましたか？',
+      category: '？',
+      icon: <BookOpen className="inline-block mr-2 text-orange-500" size={24} />,
+      pointsType: null,
+      examples: '（例：自由研究で面白いことがわかった、新しいことを覚えた）'
+    },
+  ];
+
+  const handleAnswer = (answer) => {
+    if (answer === 'yes') {
+      playCorrect();
+      const currentQuizItem = quizzes[currentQuiz];
+      if (currentQuizItem.pointsType) {
+        addPoints(currentQuizItem.pointsType);
+      } else {
+        addPoints('memory'); // 特定のカテゴリがない場合もカケラは追加
+      }
+      setShowFragmentCollect(true);
+    } else {
+      playIncorrect();
+    }
+    setQuizAnswered(true);
+  };
+
+  const handleNextQuiz = () => {
+    if (currentQuiz < quizzes.length - 1) {
+      setCurrentQuiz(prev => prev + 1);
+      setQuizAnswered(false);
+      setShowFragmentCollect(false);
+    } else {
+      onComplete(); // 全てのクイズが終了したら次のステージへ
+    }
+  };
+
+  return (
+    <div className="text-center animate-fadeIn">
+      <h2 className="text-3xl font-bold text-purple-600 mb-6">
+        <Compass className="inline-block mr-3 text-purple-500" size={30} />フィールド１：夏休みの思い出を集めよう！
+      </h2>
+      <div className="bg-purple-100 border-2 border-purple-300 rounded-xl p-6 mb-8 shadow-inner relative">
+        <p className="text-xl text-gray-800 mb-4 flex items-center justify-center">
+          {quizzes[currentQuiz].icon}
+          <span className="font-bold mr-2 text-purple-700">【{quizzes[currentQuiz].category}】</span>
+          {quizzes[currentQuiz].question}
+        </p>
+        <p className="text-sm text-gray-600 mb-6">{quizzes[currentQuiz].examples}</p>
+        {!quizAnswered ? (
+          <div className="flex justify-center space-x-4">
+            <button
+              onClick={() => handleAnswer('yes')}
+              className="bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-6 rounded-full text-lg shadow-md transform hover:scale-105 transition-all duration-300"
+            >
+              はい！
+            </button>
+            <button
+              onClick={() => handleAnswer('no')}
+              className="bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-6 rounded-full text-lg shadow-md transform hover:scale-105 transition-all duration-300"
+            >
+              いいえ
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4">
+            {showFragmentCollect && (
+              <p className="text-green-700 text-xl font-bold mb-4 animate-bounce">
+                <Sparkles className="inline-block mr-2" />思い出のカケラをゲット！
+              </p>
+            )}
+            <button
+              onClick={handleNextQuiz}
+              className="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-3 px-6 rounded-full text-lg shadow-md transform hover:scale-105 transition-all duration-300"
+            >
+              {currentQuiz < quizzes.length - 1 ? '次のクイズへ' : '次のステージへ！'}
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="text-right text-sm text-gray-500 mt-4">
+        集めたカケラ: <Sparkles className="inline-block" size={16} /> {memoryFragments}個
+      </div>
+    </div>
+  );
+};
+
+// 2. フィールド2 - 2学期の宝箱をひらこう！
+const Field2Events = ({ onSelectEvent, selectedEvent, onComplete, playClick }) => {
+  const events = [
+    { name: '運動会', description: 'みんなで力を合わせ、汗を流してがんばる行事だよ！', icon: <Trophy size={40} className="text-orange-500" /> },
+    { name: '校外学習', description: '教室を飛び出して、新しい発見や学びを見つけに行こう！', icon: <Compass size={40} className="text-blue-500" /> },
+    { name: 'マラソン大会', description: '自分の限界に挑戦！最後まで走り抜く勇気を試すよ！', icon: <Feather size={40} className="text-green-500" /> },
+    { name: '５０問テスト', description: '夏休みの学びを思い出し、自分の力を確かめる大事なテストだ！', icon: <ScrollText size={40} className="text-red-500" /> },
+  ];
+
+  const handleSelect = (event) => {
+    playClick(); // クリック音
+    onSelectEvent(event);
+  };
+
+  return (
+    <div className="text-center animate-fadeIn">
+      <h2 className="text-3xl font-bold text-purple-600 mb-6">
+        <CalendarDays className="inline-block mr-3 text-purple-500" size={30} />フィールド２：２学期の宝箱をひらこう！
+      </h2>
+      <p className="text-lg text-gray-700 mb-8">
+        ２学期には楽しい行事がたくさん！行ってみたい行事を一つ選んで、「期待のカケラ」をゲットしよう！
+      </p>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+        {events.map((event, index) => (
+          <div
+            key={index}
+            onClick={() => handleSelect(event)}
+            className={`flex flex-col items-center justify-center p-6 rounded-2xl border-4 cursor-pointer transform transition-all duration-300 shadow-md
+              ${selectedEvent?.name === event.name
+                ? 'bg-yellow-100 border-yellow-500 scale-105 shadow-xl'
+                : 'bg-white border-gray-200 hover:bg-gray-50 hover:scale-103'
+              }`}
+          >
+            <div className="mb-3">{event.icon}</div>
+            <h3 className="text-xl font-semibold text-gray-800 mb-2">{event.name}</h3>
+            <p className="text-sm text-gray-600">{event.description}</p>
+            {selectedEvent?.name === event.name && (
+              <CheckCircle className="text-yellow-600 mt-2 animate-pulse" size={24} />
+            )}
+          </div>
+        ))}
+      </div>
+
+      {selectedEvent && (
+        <button
+          onClick={onComplete}
+          className="bg-purple-600 hover:bg-purple-700 text-white font-bold py-4 px-8 rounded-full text-xl shadow-lg transform hover:scale-105 transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-purple-300 mt-4"
+        >
+          <Sparkles className="inline-block mr-2" size={24} />次の冒険へ！
+        </button>
+      )}
+    </div>
+  );
+};
+
+// 3. ラスボスバトル：目標を立てて未来を切り開け！
+const BossBattleGoals = ({ onComplete, goals, setGoals, playBossDamage, playBossDefeated }) => {
+  const [isBossDefeated, setIsBossDefeated] = useState(false);
+  const [validationMessage, setValidationMessage] = useState('');
+  const [currentGoalInputStep, setCurrentGoalInputStep] = useState(0); // 0: 1つ目の目標入力, 1: 1つ目の目標確認/励まし, 2: 2つ目の目標入力
+  const [encouragementMessage, setEncouragementMessage] = useState('');
+  const [bossHP, setBossHP] = useState(2); // 魔王のHPを2に設定
+  const [bossDamageAnimation, setBossDamageAnimation] = useState(false); // ダメージアニメーション用
+
+  const encouragementPhrases = [
+    "魔王にダメージが入った！",
+    "よし！もう少しだ、がんばれ！",
+    "もういっちょ！その調子だ！",
+    "素晴らしい！その勢いでいこう！",
+    "だらだら魔王はひるんだ！"
+  ];
+
+  const handleGoalChange = (index, value) => {
+    const newGoals = [...goals];
+    newGoals[index] = value;
+    setGoals(newGoals);
+    if (validationMessage) setValidationMessage('');
+  };
+
+  const handleNextStep = () => {
+    if (currentGoalInputStep === 0) { // 1つ目の目標入力時
+      if (goals[0].trim()) {
+        playBossDamage(); // ダメージ音
+        setBossHP(prev => Math.max(0, prev - 1)); // HPを1減らす
+        setBossDamageAnimation(true); // ダメージアニメーション開始
+        setTimeout(() => setBossDamageAnimation(false), 500); // 0.5秒後にアニメーション終了
+
+        const randomIndex = Math.floor(Math.random() * encouragementPhrases.length);
+        setEncouragementMessage(encouragementPhrases[randomIndex]);
+        setCurrentGoalInputStep(1); // 励ましメッセージ表示へ
+        setValidationMessage('');
+      } else {
+        setValidationMessage('🛡️ 一つ目の目標を入力してください！');
+      }
+    } else if (currentGoalInputStep === 1) { // 励ましメッセージ表示後
+      setCurrentGoalInputStep(2); // 2つ目の目標入力へ
+      setEncouragementMessage(''); // メッセージをクリア
+    } else if (currentGoalInputStep === 2) { // 2つ目の目標入力時
+      if (goals[1].trim()) {
+        playBossDamage(); // ダメージ音
+        setBossHP(prev => Math.max(0, prev - 1)); // HPを1減らす
+        setBossDamageAnimation(true); // ダメージアニメーション開始
+        setTimeout(() => setBossDamageAnimation(false), 500); // 0.5秒後にアニメーション終了
+
+        setIsBossDefeated(true);
+        playBossDefeated(); // 魔王撃破音
+        setValidationMessage('');
+        setTimeout(onComplete, 2000); // 2秒後にエンディングへ
+      } else {
+        setValidationMessage('🛡️ 二つ目の目標も入力して、だらだら魔王を倒そう！');
+      }
+    }
+  };
+
+  const getButtonText = () => {
+    if (isBossDefeated) {
+      return '魔王を倒した！';
+    } else if (currentGoalInputStep === 0) {
+      return '一つ目の目標を入力！';
+    } else if (currentGoalInputStep === 1) {
+      return '次の目標へ！';
+    } else { // currentGoalInputStep === 2
+      return 'だらだら魔王を倒す！';
+    }
+  };
+
+  return (
+    <div className="text-center animate-fadeIn">
+      <h2 className="text-3xl font-bold text-purple-600 mb-6">
+        <Sword className="inline-block mr-3 text-purple-500" size={30} />ラスボスバトル：結束の力で未来を切り開け！
+      </h2>
+      <div className="bg-red-100 border-2 border-red-300 rounded-xl p-6 mb-8 shadow-inner">
+        <h3 className="text-2xl font-bold text-red-700 mb-4">
+          <span className={`inline-block mr-2 ${bossDamageAnimation ? 'animate-shakeRed' : 'animate-wiggle'}`}>
+            {/* 汎用的なプレースホルダー画像に修正 */}
+            <img src="https://placehold.co/150x150/ff0000/ffffff?text=魔王" alt="だらだら魔王のイラスト" className="inline-block w-24 h-24 object-contain" onError={(e) => { e.target.onerror = null; e.target.src = "https://placehold.co/100x100/ff0000/ffffff?text=BOSS"; }} />
+          </span>
+          だらだら魔王が現れた！
+        </h3>
+        {/* ボスのHPバー */}
+        <div className="flex items-center justify-center gap-2 mb-4">
+          <span className="text-lg font-bold text-red-700">魔王HP:</span>
+          <div className="w-60 bg-gray-300 rounded-full h-4"> {/* HPバーの幅を固定 */}
+            <div
+              className="bg-red-500 h-4 rounded-full transition-all duration-500 ease-out"
+              style={{ width: `${(bossHP / 2) * 100}%` }}
+            ></div>
+          </div>
+          <span className="text-lg font-bold text-red-700">{bossHP}/2</span> {/* 現在のHPを表示 */}
+        </div>
+        <p className="text-lg text-gray-800 mb-6">
+          だらだら魔王は、みんなのやる気をくじこうとしている！<br />
+          ２学期に「がんばりたいこと」や「挑戦したいこと」を目標として入力して、最強の武器を作り、魔王を倒そう！<br />
+          一人ひとりの目標が「結束の力」となり、クラス全体で魔王を打ち破れるぞ！
+        </p>
+
+        <div className="space-y-4 mb-8">
+          {currentGoalInputStep === 0 && (
+            <input
+              type="text"
+              placeholder="目標１：２学期にがんばりたいことや挑戦したいこと"
+              className="p-3 text-lg border-2 border-indigo-300 rounded-lg w-full focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all duration-300 shadow-md"
+              value={goals[0]}
+              onChange={(e) => handleGoalChange(0, e.target.value)}
+            />
+          )}
+          {currentGoalInputStep === 1 && (
+            <p className="text-green-700 text-xl font-bold mb-4 animate-bounce">
+              <Sparkles className="inline-block mr-2" />{encouragementMessage}
+            </p>
+          )}
+          {currentGoalInputStep === 2 && (
+            <input
+              type="text"
+              placeholder="目標２：２学期にがんばりたいことや挑戦したいこと"
+              className="p-3 text-lg border-2 border-indigo-300 rounded-lg w-full focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all duration-300 shadow-md"
+              value={goals[1]}
+              onChange={(e) => handleGoalChange(1, e.target.value)}
+            />
+          )}
+        </div>
+
+        {validationMessage && (
+          <p className="text-red-600 text-lg font-bold mb-4 animate-shake">
+            {validationMessage}
+          </p>
+        )}
+
+        {!isBossDefeated ? (
+          <button
+            onClick={handleNextStep}
+            className="bg-red-600 hover:bg-red-700 text-white font-bold py-4 px-8 rounded-full text-xl shadow-lg transform hover:scale-105 transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-red-300"
+          >
+            <Sword className="inline-block mr-2" size={24} />{getButtonText()}
+          </button>
+        ) : (
+          <p className="text-green-700 text-2xl font-bold animate-pulse">
+            <Sparkles className="inline-block mr-2" />だらだら魔王を倒した！おめでとう！
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// 4. エンディングスクリーン
+const EndingScreen = ({ playerName, couragePoints, kindnessPoints, friendshipPoints, goals, playVictory }) => {
+  useEffect(() => {
+    playVictory(); // 勝利音を再生
+  }, [playVictory]);
+
+  return (
+    <div className="text-center animate-fadeIn">
+      <h2 className="text-4xl font-extrabold text-purple-700 mb-6 drop-shadow-lg">
+        <Trophy className="inline-block mr-3 text-yellow-500" size={40} />伝説の宝、完成！
+      </h2>
+      <p className="text-lg text-gray-800 mb-8 leading-relaxed">
+        {playerName}さん、冒険お疲れ様！<br />
+        君が夏休みに集めた「思い出のカケラ」と、２学期への「期待のカケラ」、そして「目標という最強の武器」が一つになった！<br />
+        これこそが、最高の２学期をめざす「<span className="font-bold text-indigo-600">伝説の宝</span>」だ！
+      </p>
+
+      <div className="bg-gradient-to-r from-yellow-200 via-yellow-100 to-yellow-200 border-4 border-yellow-400 rounded-2xl p-6 md:p-8 mb-8 shadow-xl">
+        <h3 className="text-3xl font-bold text-yellow-800 mb-4">
+          <Sparkles className="inline-block mr-2 text-yellow-600" size={30} />輝くカルテットの力！
+        </h3>
+        <p className="text-xl text-gray-700 mb-4">
+          <span className="font-bold text-red-600">【勇】</span>勇気を出して挑戦し、<br />
+          <span className="font-bold text-green-600">【優】</span>優しさを届け合い、<br />
+          <span className="font-bold text-blue-600">【友】</span>友情を深め、<br />
+          <span className="font-bold text-purple-600">【結】</span>結束して進む。
+        </p>
+        <p className="text-lg text-gray-700">
+          この４つの力が、君の宝物になったよ！
+        </p>
+        <div className="mt-6 flex justify-around items-center text-xl font-bold">
+          <p><Sword className="inline-block text-yellow-500 mr-1" />勇気: {couragePoints}</p>
+          <p><HandHeart className="inline-block text-pink-500 mr-1" />優しさ: {kindnessPoints}</p>
+          <p><Users className="inline-block text-blue-500 mr-1" />友情: {friendshipPoints}</p>
+        </div>
+      </div>
+
+      <div className="bg-indigo-100 border-2 border-indigo-300 rounded-xl p-6 mb-8 shadow-inner">
+        <h3 className="text-2xl font-bold text-indigo-700 mb-4">
+          きみの２学期の目標
+        </h3>
+        <ul className="list-disc list-inside text-lg text-gray-800 space-y-2">
+          {goals.map((goal, index) => (
+            <li key={index} className="flex items-center justify-center">
+              <CheckCircle className="text-green-500 mr-2" size={20} />{goal}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <p className="text-2xl font-bold text-indigo-700 mt-8 animate-pulse">
+        さあ、みんなでこの宝物を持って、最高の２学期にしよう！
+      </p>
+    </div>
+  );
+};
+
+export default App;
